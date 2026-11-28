@@ -44,10 +44,28 @@ export interface RecommendationItem {
   sodium_mg: number;
   suitability: 'eligible' | 'review_required' | 'not_recommended';
   confidence_score: number;
+  probabilities?: Record<'eligible' | 'review_required' | 'not_recommended', number>;
+  feature_attributions?: {
+    fiber_buffering_pct?: number;
+    net_carbs_margin_pct?: number;
+    sodium_safety_pct?: number;
+    lipid_prep_pct?: number;
+    medication_risk_pct?: number;
+  };
   composite_ranking_score: number;
   is_auto_recommended: boolean;
   clinical_rationale: string[];
   image_url: string | null;
+}
+
+export interface SafetyRejection {
+  recipe_id: string;
+  title: string;
+  reasons: Array<{
+    code: string;
+    message: string;
+    severity: string;
+  }>;
 }
 
 export interface RecommendationReport {
@@ -56,8 +74,40 @@ export interface RecommendationReport {
   total_evaluated?: number;
   safety_rejected?: number;
   rejected_count?: number;
+  safety_rejections?: SafetyRejection[];
   eligible_count?: number;
   recommendations: RecommendationItem[];
+}
+
+export interface SimulationResult {
+  status: string;
+  scaled_meal: {
+    id: string;
+    title: string;
+    regional_category: string;
+    preparation_method: string;
+    standard_portion_g: number;
+    energy_kcal: number;
+    carbs_g: number;
+    fiber_g: number;
+    net_carbs_g: number;
+    protein_g: number;
+    fat_g: number;
+    sodium_mg: number;
+  };
+  suitability: 'eligible' | 'review_required' | 'not_recommended';
+  confidence_score: number;
+  probabilities: Record<'eligible' | 'review_required' | 'not_recommended', number>;
+  feature_attributions?: {
+    fiber_buffering_pct?: number;
+    net_carbs_margin_pct?: number;
+    sodium_safety_pct?: number;
+    lipid_prep_pct?: number;
+    medication_risk_pct?: number;
+  };
+  primary_factors: string[];
+  is_auto_recommended: boolean;
+  safety_violations?: Array<{ code: string; message: string; severity: string }>;
 }
 
 export type GlucoseContext = 'fasting' | 'pre_meal' | 'post_meal_2h' | 'bedtime';
@@ -120,6 +170,10 @@ export interface PatientProfile {
   last_name: string;
   age: number;
   gender: 'male' | 'female' | 'other';
+  height_cm?: number;
+  weight_kg?: number;
+  bmi?: number;
+  diagnosis_duration?: string;
   timezone: string;
   diabetes_type: string;
   hba1c_latest: number;

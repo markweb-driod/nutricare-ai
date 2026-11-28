@@ -14,6 +14,7 @@ import type {
   RecommendationReport,
   Reminder,
   SafetyReport,
+  SimulationResult,
 } from '../types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
@@ -104,6 +105,11 @@ export const api = {
   getRecipes: () => request<{ data: Recipe[] }>('/recipes').then(r => r.data),
   getRecommendations: (patientId?: string) =>
     request<RecommendationReport>(`/recommendations/generate${q(patientId)}`, { method: 'POST' }),
+  simulateRecommendation: (recipe_id: string, portion_g: number, carb_max?: number, preparation_method?: string) =>
+    request<SimulationResult>('/recommendations/simulate', {
+      method: 'POST',
+      body: { recipe_id, portion_g, carb_max, preparation_method },
+    }),
 
   getGlucose: (patientId?: string) => request<{ data: GlucoseReading[] }>(`/glucose-readings${q(patientId)}`).then(r => r.data),
   logGlucose: (reading_mg_dl: number, context: string) =>

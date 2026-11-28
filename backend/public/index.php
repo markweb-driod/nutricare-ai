@@ -65,6 +65,7 @@ const CATEGORIES = ['West African', 'Continental'];
 const GENDERS = ['male', 'female', 'other'];
 const GLUCOSE_CONTEXTS = ['fasting', 'pre_meal', 'post_meal_2h', 'bedtime'];
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'];
+const DIAGNOSIS_DURATIONS = ['newly_diagnosed', '1_to_5_years', '5_to_10_years', 'over_10_years'];
 
 // ---------------------------------------------------------------- validation helpers
 function v_number(array $body, string $key, float $min, float $max, array &$errors, bool $required = true): ?float
@@ -160,6 +161,14 @@ function validate_profile_fields(array $body, array &$errors, bool $requireAll =
     if (($v = v_string($body, 'last_name', 1, 60, $errors, $r)) !== null) $out['last_name'] = $v;
     if (($v = v_number($body, 'age', 18, 120, $errors, $r)) !== null) $out['age'] = (int)$v;
     if (($v = v_enum($body, 'gender', GENDERS, $errors, $r)) !== null) $out['gender'] = $v;
+    if (($v = v_number($body, 'height_cm', 80, 250, $errors, false)) !== null) $out['height_cm'] = round($v, 1);
+    if (($v = v_number($body, 'weight_kg', 30, 300, $errors, false)) !== null) $out['weight_kg'] = round($v, 1);
+    if (isset($out['height_cm'], $out['weight_kg']) && $out['height_cm'] > 0) {
+        $out['bmi'] = round($out['weight_kg'] / (($out['height_cm'] / 100) ** 2), 1);
+    } elseif (($v = v_number($body, 'bmi', 10, 80, $errors, false)) !== null) {
+        $out['bmi'] = round($v, 1);
+    }
+    if (($v = v_enum($body, 'diagnosis_duration', DIAGNOSIS_DURATIONS, $errors, false)) !== null) $out['diagnosis_duration'] = $v;
     if (($v = v_enum($body, 'diabetes_type', DIABETES_TYPES, $errors, $r)) !== null) $out['diabetes_type'] = $v;
     if (($v = v_number($body, 'hba1c_latest', 3, 20, $errors, $r)) !== null) $out['hba1c_latest'] = round($v, 1);
     if (($v = v_enum($body, 'medication_risk_category', MEDICATION_CATEGORIES, $errors, $r)) !== null) $out['medication_risk_category'] = $v;
@@ -379,8 +388,23 @@ $route('POST', '/api/v1/auth/register', function () use (&$state, $body, $secret
 
     $pid = StateStore::newId('pat');
     $uid = StateStore::newId('usr');
+
+    // Clinical Anthropometric Derivations (Mifflin-St Jeor TDEE & ADA Carb Distribution)
+    $h = (float)($profile['height_cm'] ?? 175.0);
+    $w = (float)($profile['weight_kg'] ?? 75.0);
+    $a = (int)($profile['age'] ?? 50);
+    $isMale = ($profile['gender'] ?? 'other') === 'male';
+    $bmr = $isMale ? (10 * $w + 6.25 * $h - 5 * $a + 5) : (10 * $w + 6.25 * $h - 5 * $a - 161);
+    $tdee = round(max(1200.0, min(3500.0, $bmr * 1.35)), -1);
+    $carbPerMeal = round(($tdee * 0.45) / (4 * 3), 0);
+
     $fullProfile = array_merge(SeedData::getDefaultPatientProfile(), [
-        'allergens' => [], 'comorbidities' => [], 'favorite_categories' => [], 'has_renal_restriction' => false,
+        'allergens' => [],
+        'comorbidities' => [],
+        'favorite_categories' => ['West African'],
+        'has_renal_restriction' => false,
+        'daily_energy_kcal_target' => $tdee,
+        'approved_carb_max_per_meal' => max(30.0, min(65.0, $carbPerMeal))
     ], $profile, [
         'id' => $pid,
         'user_id' => $uid,
@@ -467,6 +491,32 @@ $route('POST', '/api/v1/recommendations/generate', function () use (&$state, $re
     $rec = $state['patients'][$pid];
     $svc = new HybridRecommendationService(new DeterministicSafetyEngine());
     respond($svc->generateRecommendations($rec['profile'], $state['recipes'], $rec['meal_logs'], 6));
+});
+
+$route('POST', '/api/v1/recommendations/simulate', function () use (&$state, $body, $requireUser, $resolvePatientId) {
+    $pid = $resolvePatientId($requireUser());
+    $rec = $state['patients'][$pid];
+    $recipeId = (string)($body['recipe_id'] ?? '');
+    $portionG = (float)($body['portion_g'] ?? 250.0);
+    $customCarbMax = isset($body['carb_max']) ? (float)$body['carb_max'] : null;
+    $prepMethod = isset($body['preparation_method']) ? (string)$body['preparation_method'] : null;
+
+    $baseRecipe = null;
+    foreach ($state['recipes'] as $r) {
+        if ($r['id'] === $recipeId) {
+            $baseRecipe = $r;
+            break;
+        }
+    }
+    if (!$baseRecipe && !empty($state['recipes'])) {
+        $baseRecipe = $state['recipes'][0];
+    }
+    if (!$baseRecipe) {
+        throw new HttpError(404, 'Recipe not found');
+    }
+
+    $svc = new HybridRecommendationService(new DeterministicSafetyEngine());
+    respond($svc->simulateMeal($rec['profile'], $baseRecipe, $portionG, $customCarbMax, $prepMethod));
 });
 
 // ---- Glucose

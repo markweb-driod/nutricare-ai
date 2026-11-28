@@ -1,6 +1,6 @@
 """
 NutriCare AI - Machine Learning Microservice API
-FastAPI Application serving Random Forest predictions, explainability, and metrics.
+FastAPI Application serving Random Forest predictions, explainability, metrics, and live simulations.
 """
 
 import json
@@ -12,6 +12,8 @@ from app.schemas import (
     PredictionRequest,
     PredictionResult,
     BatchPredictionResponse,
+    SimulationRequest,
+    SimulationResponse,
     HealthCheckResponse
 )
 from app.inference import MealSuitabilityPredictor
@@ -58,6 +60,29 @@ def predict_meal_suitability(request: PredictionRequest):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Inference failure: {str(e)}"
+        )
+
+
+@app.post("/api/v1/ml/simulate", response_model=SimulationResponse)
+def simulate_meal_suitability(request: SimulationRequest):
+    """
+    Live real-time 'What-If' simulation endpoint.
+    Allows patients and clinicians to tune portion sizes, carbohydrate ceilings,
+    and preparation methods, and observe dynamic Random Forest recalculation.
+    """
+    try:
+        results = predictor.predict_batch(request.patient, [request.candidate])
+        if not results:
+            raise HTTPException(status_code=400, detail="Simulation produced no result.")
+        return SimulationResponse(
+            status="success",
+            model_version=predictor.model_version,
+            result=results[0]
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Simulation failure: {str(e)}"
         )
 
 

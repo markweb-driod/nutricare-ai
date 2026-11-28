@@ -5,6 +5,7 @@ export const COMORBIDITY_OPTIONS = ['hypertension', 'ckd', 'dyslipidemia', 'obes
 export const CATEGORY_OPTIONS = ['West African', 'Continental'];
 export const DIABETES_OPTIONS = ['type_1', 'type_2', 'gestational', 'prediabetes'];
 export const MEDICATION_OPTIONS = ['low_metformin', 'moderate_sulfonylurea', 'high_insulin'];
+export const DIAGNOSIS_OPTIONS = ['newly_diagnosed', '1_to_5_years', '5_to_10_years', 'over_10_years'];
 export const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 
 const LABELS: Record<string, string> = {
@@ -25,9 +26,13 @@ const LABELS: Record<string, string> = {
   type_2: 'Type 2 diabetes',
   gestational: 'Gestational diabetes',
   prediabetes: 'Prediabetes',
-  low_metformin: 'Metformin (low hypo risk)',
-  moderate_sulfonylurea: 'Sulfonylurea (moderate hypo risk)',
-  high_insulin: 'Insulin (high hypo risk)',
+  low_metformin: 'Metformin monotherapy (low hypo risk)',
+  moderate_sulfonylurea: 'Sulfonylurea / Meglitinide (moderate hypo risk)',
+  high_insulin: 'Insulin protocol (high hypo risk)',
+  newly_diagnosed: 'Newly diagnosed (< 1 year)',
+  '1_to_5_years': '1 to 5 years',
+  '5_to_10_years': '5 to 10 years',
+  over_10_years: 'Over 10 years',
   fasting: 'Fasting',
   pre_meal: 'Pre-meal',
   post_meal_2h: '2h post-meal',
@@ -124,3 +129,17 @@ export const initials = (name: string) =>
     .join('');
 
 export const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export function calculateBmi(heightCm?: number | null, weightKg?: number | null): {
+  bmi: number;
+  category: string;
+  tone: 'good' | 'warn' | 'bad';
+} | null {
+  if (!heightCm || !weightKg || heightCm <= 0 || weightKg <= 0) return null;
+  const m = heightCm / 100;
+  const val = round1(weightKg / (m * m));
+  if (val < 18.5) return { bmi: val, category: 'Underweight', tone: 'warn' };
+  if (val <= 24.9) return { bmi: val, category: 'Normal weight', tone: 'good' };
+  if (val <= 29.9) return { bmi: val, category: 'Overweight', tone: 'warn' };
+  return { bmi: val, category: 'Obese', tone: 'bad' };
+}

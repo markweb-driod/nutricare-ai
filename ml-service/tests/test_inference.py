@@ -71,9 +71,12 @@ def test_prediction_batch_safety_rejection():
     assert bad_res.is_safe_for_auto_recommend is False
     assert bad_res.suitability in ["not_recommended", "review_required"]
     
-    # Good meal should have valid explanations
+    # Good meal should have valid explanations and feature attributions
     assert len(good_res.primary_factors) > 0
     assert any("fiber" in f.lower() or "carbohydrate" in f.lower() for f in good_res.primary_factors)
+    assert good_res.feature_attributions is not None
+    assert good_res.feature_attributions.fiber_buffering_pct > 0
+    assert good_res.feature_attributions.net_carbs_margin_pct > 0
 
 if __name__ == "__main__":
     test_heuristic_fallback_or_loaded()
