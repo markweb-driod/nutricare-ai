@@ -68,6 +68,13 @@ export interface SafetyRejection {
   }>;
 }
 
+export interface MlRejection {
+  recipe_id: string;
+  title: string;
+  confidence_score: number;
+  reasons: string[];
+}
+
 export interface RecommendationReport {
   status: 'success' | 'empty';
   message?: string;
@@ -75,6 +82,8 @@ export interface RecommendationReport {
   safety_rejected?: number;
   rejected_count?: number;
   safety_rejections?: SafetyRejection[];
+  ml_rejected?: number;
+  ml_rejections?: MlRejection[];
   eligible_count?: number;
   recommendations: RecommendationItem[];
 }

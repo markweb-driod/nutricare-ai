@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -29,9 +29,11 @@ import {
   CATEGORY_OPTIONS,
   COMORBIDITY_OPTIONS,
   DIABETES_OPTIONS,
+  DIAGNOSIS_OPTIONS,
   MEAL_TYPES,
   MEDICATION_OPTIONS,
   addDays,
+  calculateBmi,
   formatClock,
   formatDateTime,
   formatTime,
@@ -162,7 +164,7 @@ export default function PatientWorkspace({ activeNav, setActiveNav, searchQuery,
         />
       )}
 
-      {activeNav === 'plan' && <MealPlanner recommendations={recommendations} loading={recs.loading} error={recs.error} profile={profile.data} />}
+      {activeNav === 'plan' && <MealPlanner recommendations={recommendations} loading={recs.loading} error={recs.error} profile={profile.data} onLog={setLogTarget} />}
 
       {activeNav === 'diary' && (
         <FoodDiaryView
@@ -428,7 +430,9 @@ function Recommendations({
   const q = query.toLowerCase();
   const list = q ? all.filter(r => `${r.title} ${r.regional_category} ${r.preparation_method}`.toLowerCase().includes(q)) : all;
   const rejected = report.data?.safety_rejected ?? report.data?.rejected_count ?? 0;
+  const mlRejected = report.data?.ml_rejected ?? 0;
   const rejections = report.data?.safety_rejections ?? [];
+  const mlRejections = report.data?.ml_rejections ?? [];
 
   // Simulator State
   const [simMealId, setSimMealId] = useState<string>(all[0]?.recipe_id || '');
@@ -438,27 +442,71 @@ function Recommendations({
   const [simPrep, setSimPrep] = useState<string>(activeMealForSim?.preparation_method || 'steamed');
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const [simLoading, setSimLoading] = useState<boolean>(false);
+  const [simError, setSimError] = useState<string | null>(null);
+  const simReqSeq = useRef(0);
+  const simDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Trigger Simulation
-  const runSimulation = async (mealId: string, portion: number, carbMax: number, prep: string) => {
-    setSimLoading(true);
-    try {
-      const res = await api.simulateRecommendation(mealId, portion, carbMax, prep);
-      setSimResult(res);
-    } catch {
-      // Best-effort
-    } finally {
-      setSimLoading(false);
+  useEffect(() => {
+    if (all.length > 0 && (!simMealId || !all.some(m => m.recipe_id === simMealId))) {
+      setSimMealId(all[0].recipe_id);
+      setSimPortion(all[0].portion_g);
+      setSimPrep(all[0].preparation_method);
+    }
+  }, [all, simMealId]);
+
+  useEffect(() => {
+    if (profile?.approved_carb_max_per_meal) {
+      setSimCarbMax(profile.approved_carb_max_per_meal);
+    }
+  }, [profile?.approved_carb_max_per_meal]);
+
+  useEffect(() => {
+    return () => {
+      if (simDebounce.current) clearTimeout(simDebounce.current);
+    };
+  }, []);
+
+  // Trigger Simulation (immediate or debounced, guarded against out-of-order responses)
+  const runSimulation = async (mealId: string, portion: number, carbMax: number, prep: string, debounceMs = 0) => {
+    if (!mealId) return;
+    if (simDebounce.current) clearTimeout(simDebounce.current);
+
+    const exec = async () => {
+      const seq = ++simReqSeq.current;
+      setSimLoading(true);
+      setSimError(null);
+      try {
+        const res = await api.simulateRecommendation(mealId, portion, carbMax, prep);
+        if (seq === simReqSeq.current) {
+          setSimResult(res);
+        }
+      } catch (e) {
+        if (seq === simReqSeq.current) {
+          setSimError(errorMessage(e));
+        }
+      } finally {
+        if (seq === simReqSeq.current) {
+          setSimLoading(false);
+        }
+      }
+    };
+
+    if (debounceMs > 0) {
+      setSimLoading(true);
+      simDebounce.current = setTimeout(exec, debounceMs);
+    } else {
+      await exec();
     }
   };
 
   const handleTuneAndSimulate = (meal: RecommendationItem) => {
+    const carbLimit = profile?.approved_carb_max_per_meal || 45;
     setSimMealId(meal.recipe_id);
     setSimPortion(meal.portion_g);
-    setSimCarbMax(profile?.approved_carb_max_per_meal || 45);
+    setSimCarbMax(carbLimit);
     setSimPrep(meal.preparation_method);
     setViewMode('simulator');
-    runSimulation(meal.recipe_id, meal.portion_g, profile?.approved_carb_max_per_meal || 45, meal.preparation_method);
+    runSimulation(meal.recipe_id, meal.portion_g, carbLimit, meal.preparation_method);
   };
 
   return (
@@ -538,7 +586,7 @@ function Recommendations({
             />
             <div className="flex items-center gap-2">
               <span className="text-xs text-emerald-900/70 font-medium">
-                {report.data?.total_evaluated ?? all.length} evaluated · {rejected} safety dropped · {all.length} ML ranked
+                {report.data?.total_evaluated ?? all.length} evaluated · {rejected} safety dropped{mlRejected ? ` · ${mlRejected} ML excluded` : ''} · {all.length} shown
               </span>
               <Button variant="secondary" onClick={report.reload} busy={report.loading} className="text-xs">
                 <RefreshCw className="w-3.5 h-3.5" /> Refresh
@@ -688,7 +736,7 @@ function Recommendations({
                   onChange={e => {
                     const p = Number(e.target.value);
                     setSimPortion(p);
-                    runSimulation(simMealId, p, simCarbMax, simPrep);
+                    runSimulation(simMealId, p, simCarbMax, simPrep, 120);
                   }}
                   className="w-full accent-[#16835D] cursor-pointer"
                 />
@@ -714,7 +762,7 @@ function Recommendations({
                   onChange={e => {
                     const c = Number(e.target.value);
                     setSimCarbMax(c);
-                    runSimulation(simMealId, simPortion, c, simPrep);
+                    runSimulation(simMealId, simPortion, c, simPrep, 120);
                   }}
                   className="w-full accent-[#16835D] cursor-pointer"
                 />
@@ -752,6 +800,7 @@ function Recommendations({
 
             {/* Live Model Output Display (7 cols) */}
             <div className="lg:col-span-7 space-y-5">
+              {simError && <ErrorState message={simError} />}
               {simLoading && (
                 <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs text-[#16835D]">
                   <RefreshCw className="w-4 h-4 animate-spin" /> Recalculating Random Forest tree paths...
@@ -760,6 +809,17 @@ function Recommendations({
 
               {simResult && (
                 <div className="space-y-4">
+                  {simResult.status === 'safety_rejected' && (
+                    <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-300 space-y-1.5" role="alert">
+                      <span className="text-xs font-bold text-red-900 flex items-center gap-1.5">
+                        <ShieldAlert className="w-4 h-4 text-red-700" /> Blocked by Stage 1 Deterministic Safety Gate
+                      </span>
+                      <p className="text-xs text-red-800">
+                        This portion or preparation exceeds your hard clinical safety thresholds before ML scoring. Reduce portion size or pick a safer cooking method.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Dynamic Suitability Outcome Card */}
                   <div className={`p-4 rounded-2xl border flex items-center justify-between ${
                     simResult.suitability === 'eligible'
@@ -831,6 +891,7 @@ function Recommendations({
                     <div className="flex gap-3 pt-2">
                       <Button
                         className="text-xs flex-1"
+                        disabled={simResult.status === 'safety_rejected'}
                         onClick={() => {
                           onLog({
                             ...activeMealForSim,
@@ -843,7 +904,7 @@ function Recommendations({
                           });
                         }}
                       >
-                        Log this {simPortion}g portion as eaten
+                        {simResult.status === 'safety_rejected' ? 'Blocked by safety rules (adjust portion)' : `Log this ${simPortion}g portion as eaten`}
                       </Button>
                     </div>
                   )}
@@ -901,6 +962,31 @@ function Recommendations({
               </div>
             </div>
           )}
+
+          {mlRejections.length > 0 && (
+            <div className="space-y-3 pt-4 border-t border-emerald-900/10">
+              <span className="text-xs font-bold text-amber-900 block">
+                Stage 2 Random Forest Classifier Exclusions ({mlRejections.length} marked Not Recommended):
+              </span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {mlRejections.map(rej => (
+                  <div key={rej.recipe_id} className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-bold text-sm text-amber-950">{rej.title}</h4>
+                      <Badge tone="warn" className="text-[10px]">
+                        ML Not Recommended ({(rej.confidence_score * 100).toFixed(0)}%)
+                      </Badge>
+                    </div>
+                    <ul className="text-xs text-amber-900/80 space-y-1 list-disc pl-4">
+                      {rej.reasons.map((r, i) => (
+                        <li key={i}>{r}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </div>
@@ -913,11 +999,13 @@ function MealPlanner({
   loading,
   error,
   profile,
+  onLog,
 }: {
   recommendations: RecommendationItem[];
   loading: boolean;
   error: string | null;
   profile: PatientProfile | null;
+  onLog: (r: RecommendationItem) => void;
 }) {
   const todayDate = new Date();
   const monday = addDays(todayDate, -((todayDate.getDay() + 6) % 7));
@@ -977,9 +1065,14 @@ function MealPlanner({
                     <p className="font-bold text-[#123F35] text-sm">{meal.title}</p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-emerald-700">
-                  {meal.carbs_g} g carbs · {Math.round(meal.energy_kcal)} kcal
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-emerald-700">
+                    {meal.carbs_g} g carbs · {Math.round(meal.energy_kcal)} kcal
+                  </span>
+                  <Button variant="secondary" className="text-xs py-1.5 px-3" onClick={() => onLog(meal)}>
+                    Log
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -1303,6 +1396,9 @@ function ProfileView({
         last_name: draft.last_name,
         age: Number(draft.age),
         gender: draft.gender,
+        height_cm: draft.height_cm ? Number(draft.height_cm) : undefined,
+        weight_kg: draft.weight_kg ? Number(draft.weight_kg) : undefined,
+        diagnosis_duration: draft.diagnosis_duration,
         diabetes_type: draft.diabetes_type,
         hba1c_latest: Number(draft.hba1c_latest),
         medication_risk_category: draft.medication_risk_category,
@@ -1324,6 +1420,8 @@ function ProfileView({
 
   const d = draft ?? p;
   const set = <K extends keyof PatientProfile>(k: K, v: PatientProfile[K]) => setDraft(prev => ({ ...(prev ?? p), [k]: v }));
+  const bmiSummary = calculateBmi(p.height_cm, p.weight_kg);
+  const draftBmi = calculateBmi(Number(d.height_cm), Number(d.weight_kg));
 
   return (
     <div className="space-y-6">
@@ -1351,7 +1449,10 @@ function ProfileView({
               {[
                 ['Name', `${p.first_name} ${p.last_name}`],
                 ['Age / gender', `${p.age} · ${label(p.gender)}`],
+                ['Height / weight', p.height_cm && p.weight_kg ? `${p.height_cm} cm · ${p.weight_kg} kg` : '—'],
+                ['BMI', bmiSummary ? `${bmiSummary.bmi} kg/m² (${bmiSummary.category})` : p.bmi ? `${p.bmi} kg/m²` : '—'],
                 ['Diabetes type', label(p.diabetes_type)],
+                ['Diagnosis duration', p.diagnosis_duration ? label(p.diagnosis_duration) : '—'],
                 ['Latest HbA1c', `${p.hba1c_latest}%`],
                 ['Medication', label(p.medication_risk_category)],
                 ['Timezone', p.timezone],
@@ -1392,9 +1493,24 @@ function ProfileView({
                     ))}
                   </select>
                 </Field>
+                <Field label="Height (cm)" error={errors.height_cm}>
+                  <input type="number" min={80} max={250} value={d.height_cm ?? ''} onChange={e => set('height_cm', e.target.value as any)} className={inputClass} />
+                </Field>
+                <Field label="Weight (kg)" error={errors.weight_kg} hint={draftBmi ? `Calculated BMI: ${draftBmi.bmi} kg/m² (${draftBmi.category})` : undefined}>
+                  <input type="number" min={30} max={300} step="0.1" value={d.weight_kg ?? ''} onChange={e => set('weight_kg', e.target.value as any)} className={inputClass} />
+                </Field>
                 <Field label="Diabetes type" error={errors.diabetes_type}>
                   <select value={d.diabetes_type} onChange={e => set('diabetes_type', e.target.value)} className={inputClass}>
                     {DIABETES_OPTIONS.map(o => (
+                      <option key={o} value={o}>
+                        {label(o)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Diagnosis duration" error={errors.diagnosis_duration}>
+                  <select value={d.diagnosis_duration ?? '1_to_5_years'} onChange={e => set('diagnosis_duration', e.target.value)} className={inputClass}>
+                    {DIAGNOSIS_OPTIONS.map(o => (
                       <option key={o} value={o}>
                         {label(o)}
                       </option>

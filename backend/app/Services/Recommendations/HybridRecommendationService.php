@@ -36,7 +36,7 @@ class HybridRecommendationService
         array $patientProfile,
         array $candidateCatalog,
         array $recentMealHistory = [],
-        int $limit = 6
+        int $limit = 12
     ): array {
         // Step 1: Deterministic Safety Engine (Pass 1)
         $safetyReport = $this->safetyEngine->filterCandidates($patientProfile, $candidateCatalog);
@@ -94,6 +94,7 @@ class HybridRecommendationService
         // Step 4: Hybrid Ranking & Variety Scoring
         $recentRecipeIds = array_column($recentMealHistory, 'recipe_id');
         $ranked = [];
+        $mlRejections = [];
 
         foreach ($safeCandidates as $candidate) {
             $rId = (string)($candidate['id'] ?? $candidate['recipe_id']);
@@ -114,6 +115,12 @@ class HybridRecommendationService
 
             // Filter out 'not_recommended' meals from final patient recommendation tray
             if ($mlInfo['suitability'] === 'not_recommended') {
+                $mlRejections[] = [
+                    'recipe_id' => $rId,
+                    'title' => $candidate['title'] ?? 'Recipe',
+                    'confidence_score' => (float)($mlInfo['confidence_score'] ?? 0.8),
+                    'reasons' => $mlInfo['primary_factors'] ?? ['Classified as not recommended by Random Forest classifier.']
+                ];
                 continue;
             }
 
@@ -175,6 +182,8 @@ class HybridRecommendationService
             'total_evaluated' => count($candidateCatalog),
             'safety_rejected' => $safetyReport['rejected_count'],
             'safety_rejections' => $rejections,
+            'ml_rejected' => count($mlRejections),
+            'ml_rejections' => $mlRejections,
             'eligible_count' => count($ranked),
             'recommendations' => array_slice($ranked, 0, $limit)
         ];
@@ -227,6 +236,13 @@ class HybridRecommendationService
                 'suitability' => 'not_recommended',
                 'confidence_score' => 0.99,
                 'probabilities' => ['eligible' => 0.01, 'review_required' => 0.04, 'not_recommended' => 0.95],
+                'feature_attributions' => [
+                    'fiber_buffering_pct' => $scaledMeal['fiber_g'] >= 6 ? 12.0 : -8.0,
+                    'net_carbs_margin_pct' => $scaledMeal['carbs_g'] > $carbMax ? -35.0 : 10.0,
+                    'sodium_safety_pct' => $scaledMeal['sodium_mg'] > 650 ? -22.0 : 8.0,
+                    'lipid_prep_pct' => in_array($prepMethod, ['fried', 'deep_fried']) ? -20.0 : 6.0,
+                    'medication_risk_pct' => -10.0
+                ],
                 'is_auto_recommended' => false,
                 'primary_factors' => array_column($safetyEval['violations'], 'message')
             ];

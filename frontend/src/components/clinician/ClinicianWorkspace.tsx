@@ -254,14 +254,22 @@ function PatientDetail({
       </button>
       <PageHeader
         title={summary.name}
-        subtitle={`${profile.age}y · ${label(profile.gender)} · ${label(profile.diabetes_type)} · HbA1c ${profile.hba1c_latest}% · ${label(profile.medication_risk_category)}`}
+        subtitle={`${profile.age}y · ${label(profile.gender)}${profile.bmi ? ` · BMI ${profile.bmi} kg/m²` : ''} · ${label(profile.diabetes_type)} · HbA1c ${profile.hba1c_latest}% · ${label(profile.medication_risk_category)}`}
         action={canEdit && <Button onClick={() => onReview(summary)}>Review plan</Button>}
       />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Plan status" value={<Badge tone={APPROVAL_TONE[plan_approval.status]}>{label(plan_approval.status)}</Badge>} />
         <StatCard label="Adherence (7d)" value={`${summary.adherence_pct}%`} />
         <StatCard label="Escalations (7d)" value={summary.escalations_7d} />
-        <StatCard label="Allergens" value={<span className="text-base">{profile.allergens.length ? profile.allergens.map(label).join(', ') : 'None'}</span>} />
+        <StatCard
+          label="Allergens / Conditions"
+          value={
+            <span className="text-sm">
+              {profile.allergens.length ? profile.allergens.map(label).join(', ') : 'No allergens'}
+              {profile.comorbidities.length ? ` · ${profile.comorbidities.map(label).join(', ')}` : ''}
+            </span>
+          }
+        />
       </div>
       {plan_approval.note && <p className="text-sm text-emerald-900/80">Last review note: {plan_approval.note}</p>}
       <TargetsEditor patientId={id} name="Targets" canEdit={canEdit} notify={notify} onChanged={() => (detail.reload(), onChanged())} />

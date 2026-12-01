@@ -135,6 +135,7 @@ class SeedData
                 'id' => 'rec-007',
                 'title' => 'Deep-Fried Plantain (Dodo) with Palm Oil Stew & Fried Beef',
                 'regional_category' => 'West African',
+                'meal_type' => 'dinner',
                 'preparation_method' => 'deep_fried',
                 'standard_portion_g' => 340.0,
                 'total_yield_g' => 800.0,
@@ -150,6 +151,69 @@ class SeedData
                 'instructions' => 'Deep fry ripe sliced plantains and seasoned beef cubes in vegetable oil.',
                 'is_verified' => false,
                 'data_source' => 'GENERAL_COMMUNITY'
+            ],
+            [
+                'id' => 'rec-008',
+                'title' => 'Millet Pap (Akamu) with Chia Seeds & Boiled Egg Whites',
+                'regional_category' => 'West African',
+                'meal_type' => 'breakfast',
+                'preparation_method' => 'boiled',
+                'standard_portion_g' => 260.0,
+                'total_yield_g' => 520.0,
+                'energy_kcal' => 235.0,
+                'carbs_g' => 29.0,
+                'fiber_g' => 6.4,
+                'protein_g' => 15.0,
+                'fat_g' => 5.0,
+                'sodium_mg' => 180.0,
+                'allergens' => ['eggs'],
+                'ingredients' => ['fermented millet paste', 'chia seeds', 'egg whites', 'cinnamon'],
+                'image_url' => 'https://images.unsplash.com/photo-1495214783159-3503fd1b572d?auto=format&fit=crop&w=600&q=80',
+                'instructions' => 'Whisk smooth millet paste into simmering water until thick. Stir in chia seeds and pair with poached egg whites.',
+                'is_verified' => true,
+                'data_source' => 'FAO_INFOODS_2019_WAFCT'
+            ],
+            [
+                'id' => 'rec-009',
+                'title' => 'Garden Egg & Spinach Stew with Steamed Unripe Plantain',
+                'regional_category' => 'West African',
+                'meal_type' => 'dinner',
+                'preparation_method' => 'steamed',
+                'standard_portion_g' => 270.0,
+                'total_yield_g' => 1000.0,
+                'energy_kcal' => 295.0,
+                'carbs_g' => 32.0,
+                'fiber_g' => 8.5,
+                'protein_g' => 19.0,
+                'fat_g' => 8.0,
+                'sodium_mg' => 310.0,
+                'allergens' => [],
+                'ingredients' => ['garden eggs (african eggplant)', 'unripe green plantain', 'spinach', 'chicken breast', 'onions'],
+                'image_url' => 'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=600&q=80',
+                'instructions' => 'Boil diced green plantain lightly. Simmer garden eggs with tomatoes, shredded chicken, and spinach.',
+                'is_verified' => true,
+                'data_source' => 'FAO_INFOODS_2019_WAFCT'
+            ],
+            [
+                'id' => 'rec-010',
+                'title' => 'Lentil & Roasted Bell Pepper Bowl with Steamed Kale',
+                'regional_category' => 'Continental',
+                'meal_type' => 'lunch',
+                'preparation_method' => 'boiled',
+                'standard_portion_g' => 260.0,
+                'total_yield_g' => 800.0,
+                'energy_kcal' => 275.0,
+                'carbs_g' => 31.0,
+                'fiber_g' => 10.4,
+                'protein_g' => 18.5,
+                'fat_g' => 6.0,
+                'sodium_mg' => 240.0,
+                'allergens' => [],
+                'ingredients' => ['brown lentils', 'red bell pepper', 'kale', 'garlic', 'olive oil'],
+                'image_url' => 'https://images.unsplash.com/photo-1543339308-43e59d6b73a6?auto=format&fit=crop&w=600&q=80',
+                'instructions' => 'Simmer brown lentils with garlic and herbs. Toss with roasted bell peppers and steamed kale.',
+                'is_verified' => true,
+                'data_source' => 'USDA_FDC'
             ]
         ];
     }
@@ -251,7 +315,7 @@ class SeedData
         }
 
         return [
-            'schema_version' => 2,
+            'schema_version' => 3,
             'users' => $users,
             'recipes' => $recipes,
             'patients' => [

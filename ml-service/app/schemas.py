@@ -25,7 +25,7 @@ class PatientContext(BaseModel):
     patient_id: str
     age: int = Field(..., ge=18, le=120, json_schema_extra={"example": 52})
     gender: Optional[str] = Field("other", json_schema_extra={"example": "female"})
-    diabetes_type: Optional[str] = Field("type_2", json_schema_extra={"example": "type_2})"})
+    diabetes_type: Optional[str] = Field("type_2", json_schema_extra={"example": "type_2"})
     medication_risk_category: str = Field(
         ...,
         description="low_metformin, moderate_sulfonylurea, high_insulin",

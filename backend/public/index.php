@@ -396,7 +396,7 @@ $route('POST', '/api/v1/auth/register', function () use (&$state, $body, $secret
     $isMale = ($profile['gender'] ?? 'other') === 'male';
     $bmr = $isMale ? (10 * $w + 6.25 * $h - 5 * $a + 5) : (10 * $w + 6.25 * $h - 5 * $a - 161);
     $tdee = round(max(1200.0, min(3500.0, $bmr * 1.35)), -1);
-    $carbPerMeal = round(($tdee * 0.45) / (4 * 3), 0);
+    $carbPerMeal = round(($tdee * 0.30) / (4 * 3), 0);
 
     $fullProfile = array_merge(SeedData::getDefaultPatientProfile(), [
         'allergens' => [],
@@ -469,7 +469,11 @@ $route('PATCH', '/api/v1/patient/profile', function () use (&$state, $body, $req
     if (!$changes) throw new HttpError(422, 'No editable fields supplied');
 
     $before = $state['patients'][$pid]['profile'];
-    $state['patients'][$pid]['profile'] = array_merge($before, $changes);
+    $merged = array_merge($before, $changes);
+    if ((isset($changes['height_cm']) || isset($changes['weight_kg'])) && !empty($merged['height_cm']) && !empty($merged['weight_kg'])) {
+        $merged['bmi'] = round((float)$merged['weight_kg'] / (((float)$merged['height_cm'] / 100) ** 2), 1);
+    }
+    $state['patients'][$pid]['profile'] = $merged;
     // Clinically relevant edits invalidate the approved plan until a clinician reviews it.
     $clinical = ['diabetes_type', 'medication_risk_category', 'allergens', 'comorbidities', 'hba1c_latest'];
     foreach ($clinical as $f) {
@@ -490,7 +494,7 @@ $route('POST', '/api/v1/recommendations/generate', function () use (&$state, $re
     $pid = $resolvePatientId($requireUser());
     $rec = $state['patients'][$pid];
     $svc = new HybridRecommendationService(new DeterministicSafetyEngine());
-    respond($svc->generateRecommendations($rec['profile'], $state['recipes'], $rec['meal_logs'], 6));
+    respond($svc->generateRecommendations($rec['profile'], $state['recipes'], $rec['meal_logs'], 12));
 });
 
 $route('POST', '/api/v1/recommendations/simulate', function () use (&$state, $body, $requireUser, $resolvePatientId) {

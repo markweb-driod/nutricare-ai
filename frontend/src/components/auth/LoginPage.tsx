@@ -153,6 +153,10 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
   };
 
   const submitRegistration = async () => {
+    const stepErrs = validateStep(3, form);
+    setFieldErrors(stepErrs);
+    if (Object.keys(stepErrs).length > 0) return;
+
     setBusy('register');
     setError(null);
     try {
@@ -188,8 +192,14 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
       }
       if (err instanceof ApiError && Object.keys(err.errors).length) {
         setFieldErrors(err.errors);
-        const accountFields = ['email', 'password'];
-        if (Object.keys(err.errors).some(k => accountFields.includes(k))) setStep(0);
+        const stepFieldMap: Array<[number, string[]]> = [
+          [0, ['email', 'password']],
+          [1, ['first_name', 'last_name', 'age', 'gender', 'height_cm', 'weight_kg']],
+          [2, ['diabetes_type', 'hba1c_latest', 'diagnosis_duration', 'medication_risk_category']],
+          [3, ['allergens', 'comorbidities', 'breakfast', 'lunch', 'dinner']],
+        ];
+        const firstBadStep = stepFieldMap.find(([, keys]) => Object.keys(err.errors).some(k => keys.includes(k)));
+        if (firstBadStep) setStep(firstBadStep[0]);
       }
       setError(err instanceof Error ? err.message : 'Registration failed');
       setBusy(null);

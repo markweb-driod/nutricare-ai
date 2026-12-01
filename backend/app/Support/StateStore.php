@@ -33,8 +33,8 @@ class StateStore
         $raw = stream_get_contents($this->handle);
         $decoded = $raw ? json_decode($raw, true) : null;
 
-        // Fresh install, corrupt file, or pre-v2 (single-patient) layout -> reseed.
-        if (!is_array($decoded) || ($decoded['schema_version'] ?? 0) < 2) {
+        // Fresh install, corrupt file, or older schema layout -> reseed.
+        if (!is_array($decoded) || ($decoded['schema_version'] ?? 0) < 3) {
             $decoded = SeedData::buildInitialState();
             $this->state = $decoded;
             $this->save();
