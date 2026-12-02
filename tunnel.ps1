@@ -76,11 +76,12 @@ if (Test-Path $pidFile) {
     if ($oldPid -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
         Write-Host "Stopping previous tunnel (PID $oldPid)..." -ForegroundColor DarkGray
         Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
     }
 }
 
-$logFile = Join-Path $env:TEMP "nutricare-tunnel.log"
-Remove-Item $logFile -ErrorAction SilentlyContinue
+Get-ChildItem -Path $env:TEMP -Filter "nutricare-tunnel*.log" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+$logFile = Join-Path $env:TEMP "nutricare-tunnel-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID.log"
 
 if ($Provider -eq 'cloudflared') {
     if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
@@ -103,7 +104,7 @@ $publicUrl = $null
 for ($i = 0; $i -lt 30 -and -not $publicUrl; $i++) {
     Start-Sleep -Seconds 1
     if (Test-Path $logFile) {
-        $m = Select-String -Path $logFile -Pattern $pattern | Select-Object -First 1
+        $m = Select-String -Path $logFile -Pattern $pattern | Select-Object -Last 1
         if ($m) { $publicUrl = $m.Matches[0].Value }
     }
     if ($proc.HasExited) { break }
