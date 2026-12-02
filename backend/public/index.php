@@ -389,22 +389,51 @@ $route('POST', '/api/v1/auth/register', function () use (&$state, $body, $secret
     $pid = StateStore::newId('pat');
     $uid = StateStore::newId('usr');
 
-    // Clinical Anthropometric Derivations (Mifflin-St Jeor TDEE & ADA Carb Distribution)
+    // Clinical Anthropometric & Glycemic Stratification (ADA 2026 MNT + Mifflin-St Jeor)
     $h = (float)($profile['height_cm'] ?? 175.0);
     $w = (float)($profile['weight_kg'] ?? 75.0);
     $a = (int)($profile['age'] ?? 50);
+    $hba1c = (float)($profile['hba1c_latest'] ?? 6.8);
+    $bmi = $profile['bmi'] ?? round($w / (($h / 100) ** 2), 1);
+
     $isMale = ($profile['gender'] ?? 'other') === 'male';
     $bmr = $isMale ? (10 * $w + 6.25 * $h - 5 * $a + 5) : (10 * $w + 6.25 * $h - 5 * $a - 161);
-    $tdee = round(max(1200.0, min(3500.0, $bmr * 1.35)), -1);
-    $carbPerMeal = round(($tdee * 0.30) / (4 * 3), 0);
+    $maintenanceTdee = $bmr * 1.35;
+    if ($a >= 60) {
+        $maintenanceTdee *= 0.95; // Age-adjusted resting metabolic rate
+    }
+
+    if ($bmi >= 30.0) {
+        $targetKcal = $maintenanceTdee - 500.0; // ADA 500 kcal weight-management deficit
+        $carbFraction = 0.22;
+    } elseif ($bmi >= 25.0) {
+        $targetKcal = $maintenanceTdee - 250.0; // Modest caloric control
+        $carbFraction = 0.26;
+    } elseif ($bmi < 18.5) {
+        $targetKcal = $maintenanceTdee + 250.0;
+        $carbFraction = 0.34;
+    } else {
+        $targetKcal = $maintenanceTdee; // Normal BMI maintenance
+        $carbFraction = 0.31;
+    }
+
+    $tdee = round(max(1300.0, min(3200.0, $targetKcal)), -1);
+    $carbPerMeal = ($tdee * $carbFraction) / (4 * 3);
+    if ($hba1c >= 8.0) {
+        $carbPerMeal *= 0.85;
+    } elseif ($hba1c >= 7.0) {
+        $carbPerMeal *= 0.92;
+    }
+    $carbPerMeal = round(max(28.0, min(60.0, $carbPerMeal)), 0);
 
     $fullProfile = array_merge(SeedData::getDefaultPatientProfile(), [
         'allergens' => [],
         'comorbidities' => [],
-        'favorite_categories' => ['West African'],
+        'favorite_categories' => ['West African', 'Continental'],
         'has_renal_restriction' => false,
+        'bmi' => $bmi,
         'daily_energy_kcal_target' => $tdee,
-        'approved_carb_max_per_meal' => max(30.0, min(65.0, $carbPerMeal))
+        'approved_carb_max_per_meal' => $carbPerMeal
     ], $profile, [
         'id' => $pid,
         'user_id' => $uid,
@@ -494,7 +523,7 @@ $route('POST', '/api/v1/recommendations/generate', function () use (&$state, $re
     $pid = $resolvePatientId($requireUser());
     $rec = $state['patients'][$pid];
     $svc = new HybridRecommendationService(new DeterministicSafetyEngine());
-    respond($svc->generateRecommendations($rec['profile'], $state['recipes'], $rec['meal_logs'], 12));
+    respond($svc->generateRecommendations($rec['profile'], $state['recipes'], $rec['meal_logs'], 6));
 });
 
 $route('POST', '/api/v1/recommendations/simulate', function () use (&$state, $body, $requireUser, $resolvePatientId) {

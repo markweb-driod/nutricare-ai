@@ -135,14 +135,23 @@ class HybridRecommendationService
                 $prefScore = 1.0;
             }
 
-            // ML Confidence weight
-            $mlConfidence = (float)($mlInfo['confidence_score'] ?? 0.7);
+            // Clinical Category Fit Score (BMI, Age, HbA1c, Comorbidities, Medication Protocol)
+            [$clinicalFitScore, $categoryNote] = $this->calculateClinicalCategoryFit($patientProfile, $candidate);
 
-            // Composite Score = 0.50 * ML Confidence + 0.30 * Preference + 0.20 * Variety
+            // ML Confidence & P(eligible) weight
+            $mlConfidence = (float)($mlInfo['confidence_score'] ?? 0.7);
+            $eligibleProb = (float)($mlInfo['probabilities']['eligible'] ?? ($mlInfo['suitability'] === 'eligible' ? $mlConfidence : 0.35));
+
+            // Composite Score = 0.40 * P(eligible) + 0.35 * Clinical Category Fit + 0.15 * Variety + 0.10 * Preference
             $compositeScore = round(
-                (0.50 * $mlConfidence) + (0.30 * $prefScore) + (0.20 * $varietyScore),
+                (0.40 * $eligibleProb) + (0.35 * $clinicalFitScore) + (0.15 * $varietyScore) + (0.10 * $prefScore),
                 4
             );
+
+            $factors = $mlInfo['primary_factors'] ?? [];
+            if ($categoryNote) {
+                array_unshift($factors, $categoryNote);
+            }
 
             $ranked[] = [
                 'recipe_id' => $rId,
@@ -167,7 +176,7 @@ class HybridRecommendationService
                 'feature_attributions' => $mlInfo['feature_attributions'] ?? null,
                 'composite_ranking_score' => $compositeScore,
                 'is_auto_recommended' => $mlInfo['is_safe_for_auto_recommend'] ?? true,
-                'clinical_rationale' => $mlInfo['primary_factors'] ?? [],
+                'clinical_rationale' => array_slice($factors, 0, 3),
                 'image_url' => $candidate['image_url'] ?? null
             ];
         }
@@ -417,5 +426,122 @@ class HybridRecommendationService
         }
 
         return $results;
+    }
+
+    /**
+     * Scores how well a candidate meal aligns with a specific patient's clinical tier
+     * (BMI category, age group, HbA1c, comorbidities, and daily energy budget).
+     *
+     * @return array{0: float, 1: string}
+     */
+    private function calculateClinicalCategoryFit(array $patientProfile, array $candidate): array
+    {
+        $age = (int)($patientProfile['age'] ?? 50);
+        $hba1c = (float)($patientProfile['hba1c_latest'] ?? 6.8);
+        $medRisk = (string)($patientProfile['medication_risk_category'] ?? 'low_metformin');
+        $comorbidities = $patientProfile['comorbidities'] ?? [];
+
+        $bmi = isset($patientProfile['bmi']) ? (float)$patientProfile['bmi'] : null;
+        if ($bmi === null && !empty($patientProfile['height_cm']) && !empty($patientProfile['weight_kg'])) {
+            $h = (float)$patientProfile['height_cm'] / 100.0;
+            if ($h > 0) {
+                $bmi = (float)$patientProfile['weight_kg'] / ($h * $h);
+            }
+        }
+        $bmi = $bmi ?? 25.0;
+
+        $carbs = (float)($candidate['carbs_g'] ?? 30.0);
+        $fiber = (float)($candidate['fiber_g'] ?? 5.0);
+        $protein = (float)($candidate['protein_g'] ?? 20.0);
+        $kcal = (float)($candidate['energy_kcal'] ?? 300.0);
+        $sodium = (float)($candidate['sodium_mg'] ?? 350.0);
+        $netCarbs = max(0.0, $carbs - $fiber);
+
+        $score = 0.65;
+        $note = '';
+
+        // Tier 1: Weight Management / Obesity (BMI >= 30 or obesity comorbidity) or Poor HbA1c (>= 8.0)
+        if ($bmi >= 30.0 || in_array('obesity', $comorbidities, true) || $hba1c >= 8.0) {
+            if ($carbs <= 22.0 && $kcal <= 310.0) {
+                $score += 0.25;
+            } elseif ($carbs <= 28.0 && $kcal <= 330.0) {
+                $score += 0.10;
+            } else {
+                $score -= 0.25;
+            }
+            if ($protein >= 22.0) {
+                $score += 0.12;
+            }
+            $note = sprintf(
+                'Matched to BMI %.1f kg/m² weight & glycemic control tier (%.1fg net carbs, %.0fg protein).',
+                $bmi,
+                $netCarbs,
+                $protein
+            );
+        } elseif ($bmi >= 25.0 || $hba1c >= 7.0) {
+            // Tier 2: Overweight / Glycemic Moderation
+            if ($carbs >= 15.0 && $carbs <= 34.0 && $fiber >= 6.0) {
+                $score += 0.22;
+            } elseif ($carbs > 38.0) {
+                $score -= 0.18;
+            }
+            if ($kcal >= 230.0 && $kcal <= 340.0) {
+                $score += 0.08;
+            }
+            $note = sprintf(
+                'Calibrated for BMI %.1f kg/m² glycemic moderation (%.1fg fiber, %.0f kcal).',
+                $bmi,
+                $fiber,
+                $kcal
+            );
+        } else {
+            // Tier 3: Normal or Underweight BMI with controlled glycemia -> sustained energy & complex carbs
+            if ($carbs >= 28.0 && $carbs <= 46.0 && $kcal >= 300.0) {
+                $score += 0.28;
+            } elseif ($carbs >= 22.0 && $kcal >= 260.0) {
+                $score += 0.12;
+            } elseif ($carbs < 16.0 || $kcal < 250.0) {
+                $score -= 0.18; // Avoid under-fueling normal-weight adults
+            }
+            if ($fiber >= 6.0) {
+                $score += 0.08;
+            }
+            $note = sprintf(
+                'Matched to BMI %.1f kg/m² maintenance target (%.0f kcal, %.1fg complex carbs).',
+                $bmi,
+                $kcal,
+                $carbs
+            );
+        }
+
+        // Age >= 60 Sarcopenia & Cardiovascular protection
+        if ($age >= 60) {
+            if ($protein >= 24.0) {
+                $score += 0.08;
+            }
+            if ($sodium <= 320.0) {
+                $score += 0.05;
+            }
+        }
+
+        // Hypertension / Renal sodium preference
+        if (in_array('hypertension', $comorbidities, true) || !empty($patientProfile['has_renal_restriction'])) {
+            if ($sodium <= 310.0) {
+                $score += 0.08;
+            } elseif ($sodium > 450.0) {
+                $score -= 0.12;
+            }
+        }
+
+        // Insulin / Sulfonylurea hypoglycemia guard against ultra-low carb meals
+        if (in_array($medRisk, ['high_insulin', 'moderate_sulfonylurea'], true)) {
+            if ($carbs < 12.0) {
+                $score -= 0.14;
+            } elseif ($carbs >= 20.0 && $carbs <= 36.0 && $fiber >= 6.0) {
+                $score += 0.08;
+            }
+        }
+
+        return [round(max(0.05, min(1.0, $score)), 4), $note];
     }
 }

@@ -41,9 +41,9 @@ const DEMO_ACCOUNTS = [
 
 const STEPS = [
   { title: 'Account credentials', subtitle: 'Secure clinical access' },
-  { title: 'Demographics & Anthropometrics', subtitle: 'Age, gender, height & weight for TDEE' },
+  { title: 'Demographics & Anthropometrics', subtitle: 'Age, gender, height & weight for BMI & TDEE' },
   { title: 'Diabetes clinical profile', subtitle: 'ADA 2026 baseline & medication regimen' },
-  { title: 'Safety exclusions & Reminders', subtitle: 'Zero-tolerance allergens & reminder times' },
+  { title: 'Medical exclusions & comorbidities', subtitle: 'Contraindications & cardiovascular/renal flags' },
 ];
 
 interface RegisterForm {
@@ -62,9 +62,6 @@ interface RegisterForm {
   medication_risk_category: string;
   allergens: string[];
   comorbidities: string[];
-  breakfast: string;
-  lunch: string;
-  dinner: string;
 }
 
 const EMPTY_FORM: RegisterForm = {
@@ -83,9 +80,6 @@ const EMPTY_FORM: RegisterForm = {
   medication_risk_category: 'low_metformin',
   allergens: [],
   comorbidities: [],
-  breakfast: '07:30',
-  lunch: '12:30',
-  dinner: '19:00',
 };
 
 function validateStep(step: number, f: RegisterForm): Record<string, string> {
@@ -111,11 +105,6 @@ function validateStep(step: number, f: RegisterForm): Record<string, string> {
     if (!f.hba1c_latest || isNaN(h) || h < 3 || h > 20) e.hba1c_latest = 'HbA1c must be between 3.0% and 20.0%';
     if (!f.diabetes_type) e.diabetes_type = 'Select diabetes type';
     if (!f.medication_risk_category) e.medication_risk_category = 'Select medication category';
-  }
-  if (step === 3) {
-    if (!f.breakfast) e.breakfast = 'Required';
-    if (!f.lunch) e.lunch = 'Required';
-    if (!f.dinner) e.dinner = 'Required';
   }
   return e;
 }
@@ -179,7 +168,6 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
           comorbidities: form.comorbidities,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
-        reminders: { breakfast: form.breakfast, lunch: form.lunch, dinner: form.dinner },
       });
       onLoginSuccess(res.token, res.user);
     } catch (err) {
@@ -561,12 +549,12 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 </div>
               )}
 
-              {/* Step 4: Deterministic Safety Exclusions & Reminder Times */}
+              {/* Step 4: Clinical Safety Exclusions & Comorbidities (Zero meal/food recommendations during signup) */}
               {step === 3 && (
                 <div className="space-y-4">
                   <Field
-                    label="Documented food allergens (Zero-tolerance exclusion)"
-                    hint="Candidate meals containing these are immediately eliminated by the Deterministic Safety Engine prior to ML ranking."
+                    label="Documented Allergies & Contraindications"
+                    hint="Used strictly by the clinical safety engine to exclude allergens after your account is created."
                   >
                     <ChipToggle
                       options={ALLERGEN_OPTIONS}
@@ -577,8 +565,8 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                   </Field>
 
                   <Field
-                    label="Documented comorbidities"
-                    hint="Hypertension or Chronic Kidney Disease automatically enforces strict sodium ceilings (<650mg/meal)."
+                    label="Documented Comorbidities"
+                    hint="Hypertension or Chronic Kidney Disease automatically enforces strict sodium ceilings (<650mg) in post-registration planning."
                   >
                     <ChipToggle
                       options={COMORBIDITY_OPTIONS}
@@ -588,25 +576,11 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                     />
                   </Field>
 
-                  <div>
-                    <label className="text-xs font-bold text-[#123F35] block mb-1">
-                      Circadian meal notification schedule
-                    </label>
-                    <p className="text-[11px] text-emerald-900/70 mb-2">
-                      When should the automated reminder engine notify you to log glucose and check your meal suggestions?
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-950/80 space-y-1">
+                    <p className="font-bold text-[#123F35]">Clinical Targets & Recommendations Generate After Sign-Up</p>
+                    <p>
+                      Once registered, NutriCare AI will calculate your personalized BMI-stratified calorie &amp; carbohydrate limits, initialize your default reminder schedule (customizable in the portal), and run the Random Forest engine for your specific clinical category.
                     </p>
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {(['breakfast', 'lunch', 'dinner'] as const).map(m => (
-                        <Field key={m} label={label(m)} error={fieldErrors[m]}>
-                          <input
-                            type="time"
-                            value={form[m]}
-                            onChange={e => set(m, e.target.value)}
-                            className={inputClass}
-                          />
-                        </Field>
-                      ))}
-                    </div>
                   </div>
                 </div>
               )}
