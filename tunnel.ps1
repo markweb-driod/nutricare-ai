@@ -88,7 +88,7 @@ if ($Provider -eq 'cloudflared') {
         Write-Host "[ERROR] cloudflared not found. Install: winget install Cloudflare.cloudflared" -ForegroundColor Red
         exit 1
     }
-    $proc = Start-Process cloudflared -ArgumentList "tunnel --no-autoupdate --url http://localhost:$Port --logfile `"$logFile`"" -PassThru -WindowStyle Hidden
+    $proc = Start-Process cloudflared -ArgumentList "tunnel --no-autoupdate --protocol http2 --url http://localhost:$Port --logfile `"$logFile`"" -PassThru -WindowStyle Hidden
     $pattern = 'https://[a-z0-9-]+\.trycloudflare\.com'
 } else {
     if (-not (Get-Command ngrok -ErrorAction SilentlyContinue)) {
@@ -101,7 +101,7 @@ if ($Provider -eq 'cloudflared') {
 
 # 3. Wait for the public URL
 $publicUrl = $null
-for ($i = 0; $i -lt 30 -and -not $publicUrl; $i++) {
+for ($i = 0; $i -lt 45 -and -not $publicUrl; $i++) {
     Start-Sleep -Seconds 1
     if (Test-Path $logFile) {
         $m = Select-String -Path $logFile -Pattern $pattern | Select-Object -Last 1
